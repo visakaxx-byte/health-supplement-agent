@@ -1,48 +1,20 @@
 # customer_support_chat/app/services/tools/__init__.py
 
 from .lookup import lookup_policy, search_faq
-from .flights import (
-    fetch_user_flight_information,
-    search_flights,
-    update_ticket_to_new_flight,
-    cancel_ticket,
-)
-from .cars import (
-    search_car_rentals,
-    book_car_rental,
-    update_car_rental,
-    cancel_car_rental,
-)
-from .hotels import (
-    search_hotels,
-    book_hotel,
-    update_hotel,
-    cancel_hotel,
-)
-from .excursions import (
-    search_trip_recommendations,
-    book_excursion,
-    update_excursion,
-    cancel_excursion,
-)
+from .products import search_products, get_product_details
+from .orders import fetch_user_orders, cancel_order
+from .membership import get_membership_info, redeem_points
+from .compliance import check_health_claim_compliance, search_compliance_rules
 
 __all__ = [
     "lookup_policy",
     "search_faq",
-    "fetch_user_flight_information",
-    "search_flights",
-    "update_ticket_to_new_flight",
-    "cancel_ticket",
-    "search_car_rentals",
-    "book_car_rental",
-    "update_car_rental",
-    "cancel_car_rental",
-    "search_hotels",
-    "book_hotel",
-    "update_hotel",
-    "cancel_hotel",
-    "search_trip_recommendations",
-    "book_excursion",
-    "update_excursion",
-    "cancel_excursion",
+    "search_products",
+    "get_product_details",
+    "fetch_user_orders",
+    "cancel_order",
+    "get_membership_info",
+    "redeem_points",
+    "check_health_claim_compliance",
+    "search_compliance_rules",
 ]

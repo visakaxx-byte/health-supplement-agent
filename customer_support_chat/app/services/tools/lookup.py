@@ -7,7 +7,7 @@ from typing import List, Dict
 logger = logging.getLogger(__name__)
 
 settings = get_settings()
-faq_vectordb = VectorDB(table_name="faq", collection_name="faq_collection")
+faq_vectordb = VectorDB(table_name="faq", collection_name="faq")
 
 @tool
 def search_faq(
@@ -24,7 +24,6 @@ def search_faq(
             "question": payload["question"],
             "answer": payload["answer"],
             "category": payload["category"],
-            "chunk": payload["content"],
             "similarity": result.score,
         })
     return faq_entries

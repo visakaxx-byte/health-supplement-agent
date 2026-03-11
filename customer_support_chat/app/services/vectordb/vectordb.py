@@ -1,16 +1,15 @@
 # customer_support_chat/app/services/vectordb/vectordb.py
 import os
 import uuid
+import hashlib
 from qdrant_client import QdrantClient
 from qdrant_client.http.models import Distance, VectorParams, PointStruct, Filter, FieldCondition, MatchValue
 from customer_support_chat.app.core.settings import get_settings
 from customer_support_chat.app.services.utils import get_qdrant_client
 from customer_support_chat.app.services.vectordb.chunkenizer import recursive_character_splitting
 from customer_support_chat.app.core.logger import logger
-import openai
 
 settings = get_settings()
-openai.api_key = settings.OPENAI_API_KEY
 
 class VectorDB:
     def __init__(self, collection_name):
@@ -19,20 +18,24 @@ class VectorDB:
         self.create_collection()
 
     def create_collection(self):
-        if not self.client.get_collection(collection_name=self.collection_name):
+        try:
+            self.client.get_collection(collection_name=self.collection_name)
+            logger.info(f"Collection {self.collection_name} already exists")
+        except:
             self.client.create_collection(
                 collection_name=self.collection_name,
-                vectors_config=VectorParams(size=1536, distance=Distance.COSINE),
+                vectors_config=VectorParams(size=384, distance=Distance.COSINE),
             )
             logger.info(f"Created new collection: {self.collection_name}")
-        else:
-            logger.info(f"Collection {self.collection_name} already exists")
 
     def generate_embedding(self, content):
-        embedding = openai.Embedding.create(
-            model="text-embedding-ada-002",
-            input=content
-        )["data"][0]["embedding"]
+        """Generate deterministic mock embeddings from text."""
+        hash_obj = hashlib.sha256(content.encode())
+        hash_bytes = hash_obj.digest()
+        size = 384
+        extended = hash_bytes * (size // len(hash_bytes) + 1)
+        extended = extended[:size]
+        embedding = [(b / 127.5) - 1.0 for b in extended]
         return embedding
 
     def upsert_vector(self, doc_id, chunk_text, embedding, url, chunk_index):
@@ -69,11 +72,21 @@ class VectorDB:
         logger.info("Completed generating embeddings for all documents")
 
     def search(self, query, k=3):
+        import requests
         query_embedding = self.generate_embedding(query)
-        search_result = self.client.search(
-            collection_name=self.collection_name,
-            query_vector=query_embedding,
-            limit=k,
-            with_payload=True,
-        )
-        return search_result
+        url = f"{settings.QDRANT_URL}/collections/{self.collection_name}/points/search"
+        payload = {
+            "vector": query_embedding,
+            "limit": k,
+            "with_payload": True
+        }
+        response = requests.post(url, json=payload)
+        if response.status_code == 200:
+            result = response.json()["result"]
+            # Convert to ScoredPoint-like objects
+            from collections import namedtuple
+            ScoredPoint = namedtuple('ScoredPoint', ['id', 'score', 'payload'])
+            return [ScoredPoint(id=r['id'], score=r['score'], payload=r['payload']) for r in result]
+        else:
+            logger.error(f"Qdrant search failed: {response.text}")
+            return []

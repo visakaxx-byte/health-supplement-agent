@@ -7,10 +7,8 @@ from langchain_core.runnables import RunnableConfig
 from customer_support_chat.app.core.state import State
 from customer_support_chat.app.services.utils import (
   create_tool_node_with_fallback,
-  flight_info_to_string,
   create_entry_node,
 )
-from customer_support_chat.app.services.tools.flights import fetch_user_flight_information
 from customer_support_chat.app.services.assistants.assistant_base import (
   Assistant,
   CompleteOrEscalate,
@@ -19,64 +17,71 @@ from customer_support_chat.app.services.assistants.assistant_base import (
 from customer_support_chat.app.services.assistants.primary_assistant import (
   primary_assistant,
   primary_assistant_tools,
-  ToFlightBookingAssistant,
-  ToBookCarRental,
-  ToHotelBookingAssistant,
-  ToBookExcursion,
+  ToProductAssistant,
+  ToOrderAssistant,
+  ToComplianceAssistant,
+  ToMembershipAssistant,
 )
-from customer_support_chat.app.services.assistants.flight_booking_assistant import (
-  flight_booking_assistant,
-  update_flight_safe_tools,
-  update_flight_sensitive_tools,
+from customer_support_chat.app.services.assistants.product_assistant import (
+  product_assistant,
+  product_safe_tools,
 )
-from customer_support_chat.app.services.assistants.car_rental_assistant import (
-  car_rental_assistant,
-  book_car_rental_safe_tools,
-  book_car_rental_sensitive_tools,
+from customer_support_chat.app.services.assistants.order_assistant import (
+  order_assistant,
+  order_safe_tools,
+  order_sensitive_tools,
 )
-from customer_support_chat.app.services.assistants.hotel_booking_assistant import (
-  hotel_booking_assistant,
-  book_hotel_safe_tools,
-  book_hotel_sensitive_tools,
+from customer_support_chat.app.services.assistants.compliance_assistant import (
+  compliance_assistant,
+  compliance_tools,
 )
-from customer_support_chat.app.services.assistants.excursion_assistant import (
-  excursion_assistant,
-  book_excursion_safe_tools,
-  book_excursion_sensitive_tools,
+from customer_support_chat.app.services.assistants.membership_assistant import (
+  membership_assistant,
+  membership_safe_tools,
+  membership_sensitive_tools,
 )
 
 # Initialize the graph
 builder = StateGraph(State)
 
 def user_info(state: State, config: RunnableConfig):
-  # Fetch user flight information
-  flight_info = fetch_user_flight_information.invoke(input={}, config=config)
-  user_info_str = flight_info_to_string(flight_info)
-  return {"user_info": user_info_str}
+  # Placeholder for user info - can be extended to fetch user profile
+  return {"user_info": "User information loaded"}
 
 builder.add_node("fetch_user_info", user_info)
 builder.add_edge(START, "fetch_user_info")
 
-# Flight Booking Assistant
+# Product Assistant
 builder.add_node(
-  "enter_update_flight",
-  create_entry_node("Flight Updates & Booking Assistant", "update_flight"),
+  "enter_product",
+  create_entry_node("Product Assistant", "product"),
 )
-builder.add_node("update_flight", flight_booking_assistant)
-builder.add_edge("enter_update_flight", "update_flight")
+builder.add_node("product", product_assistant)
+builder.add_edge("enter_product", "product")
 builder.add_node(
-  "update_flight_safe_tools",
-  create_tool_node_with_fallback(update_flight_safe_tools),
-)
-builder.add_node(
-  "update_flight_sensitive_tools",
-  create_tool_node_with_fallback(update_flight_sensitive_tools),
+  "product_safe_tools",
+  create_tool_node_with_fallback(product_safe_tools),
 )
 
-def route_update_flight(state: State) -> Literal[
-  "update_flight_safe_tools",
-  "update_flight_sensitive_tools",
-  "primary_assistant",
+def handle_product_complete(state: State) -> dict:
+  """Handle CompleteOrEscalate from product assistant."""
+  from langchain_core.messages import ToolMessage
+  tool_calls = state["messages"][-1].tool_calls
+  complete_call = next(tc for tc in tool_calls if tc["name"] == CompleteOrEscalate.__name__)
+  return {
+      "messages": [
+          ToolMessage(
+              content="Product assistant has completed the task and returned control.",
+              tool_call_id=complete_call["id"],
+          )
+      ]
+  }
+
+builder.add_node("product_complete", handle_product_complete)
+
+def route_product(state: State) -> Literal[
+  "product_safe_tools",
+  "product_complete",
   "__end__",
 ]:
   route = tools_condition(state)
@@ -85,36 +90,49 @@ def route_update_flight(state: State) -> Literal[
   tool_calls = state["messages"][-1].tool_calls
   did_cancel = any(tc["name"] == CompleteOrEscalate.__name__ for tc in tool_calls)
   if did_cancel:
-      return "primary_assistant"
-  safe_toolnames = [t.name for t in update_flight_safe_tools]
-  if all(tc["name"] in safe_toolnames for tc in tool_calls):
-      return "update_flight_safe_tools"
-  return "update_flight_sensitive_tools"
+      return "product_complete"
+  return "product_safe_tools"
 
-builder.add_edge("update_flight_safe_tools", "update_flight")
-builder.add_edge("update_flight_sensitive_tools", "update_flight")
-builder.add_conditional_edges("update_flight", route_update_flight)
+builder.add_edge("product_safe_tools", "product")
+builder.add_edge("product_complete", "primary_assistant")
+builder.add_conditional_edges("product", route_product)
 
-# Car Rental Assistant
+# Order Assistant
 builder.add_node(
-  "enter_book_car_rental",
-  create_entry_node("Car Rental Assistant", "book_car_rental"),
+  "enter_order",
+  create_entry_node("Order Assistant", "order"),
 )
-builder.add_node("book_car_rental", car_rental_assistant)
-builder.add_edge("enter_book_car_rental", "book_car_rental")
+builder.add_node("order", order_assistant)
+builder.add_edge("enter_order", "order")
 builder.add_node(
-  "book_car_rental_safe_tools",
-  create_tool_node_with_fallback(book_car_rental_safe_tools),
+  "order_safe_tools",
+  create_tool_node_with_fallback(order_safe_tools),
 )
 builder.add_node(
-  "book_car_rental_sensitive_tools",
-  create_tool_node_with_fallback(book_car_rental_sensitive_tools),
+  "order_sensitive_tools",
+  create_tool_node_with_fallback(order_sensitive_tools),
 )
 
-def route_book_car_rental(state: State) -> Literal[
-  "book_car_rental_safe_tools",
-  "book_car_rental_sensitive_tools",
-  "primary_assistant",
+def handle_order_complete(state: State) -> dict:
+  """Handle CompleteOrEscalate from order assistant."""
+  from langchain_core.messages import ToolMessage
+  tool_calls = state["messages"][-1].tool_calls
+  complete_call = next(tc for tc in tool_calls if tc["name"] == CompleteOrEscalate.__name__)
+  return {
+      "messages": [
+          ToolMessage(
+              content="Order assistant has completed the task and returned control.",
+              tool_call_id=complete_call["id"],
+          )
+      ]
+  }
+
+builder.add_node("order_complete", handle_order_complete)
+
+def route_order(state: State) -> Literal[
+  "order_safe_tools",
+  "order_sensitive_tools",
+  "order_complete",
   "__end__",
 ]:
   route = tools_condition(state)
@@ -123,36 +141,48 @@ def route_book_car_rental(state: State) -> Literal[
   tool_calls = state["messages"][-1].tool_calls
   did_cancel = any(tc["name"] == CompleteOrEscalate.__name__ for tc in tool_calls)
   if did_cancel:
-      return "primary_assistant"
-  safe_toolnames = [t.name for t in book_car_rental_safe_tools]
+      return "order_complete"
+  safe_toolnames = [t.name for t in order_safe_tools]
   if all(tc["name"] in safe_toolnames for tc in tool_calls):
-      return "book_car_rental_safe_tools"
-  return "book_car_rental_sensitive_tools"
+      return "order_safe_tools"
+  return "order_sensitive_tools"
 
-builder.add_edge("book_car_rental_safe_tools", "book_car_rental")
-builder.add_edge("book_car_rental_sensitive_tools", "book_car_rental")
-builder.add_conditional_edges("book_car_rental", route_book_car_rental)
+builder.add_edge("order_safe_tools", "order")
+builder.add_edge("order_sensitive_tools", "order")
+builder.add_edge("order_complete", "primary_assistant")
+builder.add_conditional_edges("order", route_order)
 
-# Hotel Booking Assistant
+# Compliance Assistant
 builder.add_node(
-  "enter_book_hotel",
-  create_entry_node("Hotel Booking Assistant", "book_hotel"),
+  "enter_compliance",
+  create_entry_node("Compliance Assistant", "compliance"),
 )
-builder.add_node("book_hotel", hotel_booking_assistant)
-builder.add_edge("enter_book_hotel", "book_hotel")
+builder.add_node("compliance", compliance_assistant)
+builder.add_edge("enter_compliance", "compliance")
 builder.add_node(
-  "book_hotel_safe_tools",
-  create_tool_node_with_fallback(book_hotel_safe_tools),
-)
-builder.add_node(
-  "book_hotel_sensitive_tools",
-  create_tool_node_with_fallback(book_hotel_sensitive_tools),
+  "compliance_tools",
+  create_tool_node_with_fallback(compliance_tools),
 )
 
-def route_book_hotel(state: State) -> Literal[
-  "book_hotel_safe_tools",
-  "book_hotel_sensitive_tools",
-  "primary_assistant",
+def handle_compliance_complete(state: State) -> dict:
+  """Handle CompleteOrEscalate from compliance assistant."""
+  from langchain_core.messages import ToolMessage
+  tool_calls = state["messages"][-1].tool_calls
+  complete_call = next(tc for tc in tool_calls if tc["name"] == CompleteOrEscalate.__name__)
+  return {
+      "messages": [
+          ToolMessage(
+              content="Compliance assistant has completed the task and returned control.",
+              tool_call_id=complete_call["id"],
+          )
+      ]
+  }
+
+builder.add_node("compliance_complete", handle_compliance_complete)
+
+def route_compliance(state: State) -> Literal[
+  "compliance_tools",
+  "compliance_complete",
   "__end__",
 ]:
   route = tools_condition(state)
@@ -161,36 +191,49 @@ def route_book_hotel(state: State) -> Literal[
   tool_calls = state["messages"][-1].tool_calls
   did_cancel = any(tc["name"] == CompleteOrEscalate.__name__ for tc in tool_calls)
   if did_cancel:
-      return "primary_assistant"
-  safe_toolnames = [t.name for t in book_hotel_safe_tools]
-  if all(tc["name"] in safe_toolnames for tc in tool_calls):
-      return "book_hotel_safe_tools"
-  return "book_hotel_sensitive_tools"
+      return "compliance_complete"
+  return "compliance_tools"
 
-builder.add_edge("book_hotel_safe_tools", "book_hotel")
-builder.add_edge("book_hotel_sensitive_tools", "book_hotel")
-builder.add_conditional_edges("book_hotel", route_book_hotel)
+builder.add_edge("compliance_tools", "compliance")
+builder.add_edge("compliance_complete", "primary_assistant")
+builder.add_conditional_edges("compliance", route_compliance)
 
-# Excursion Assistant
+# Membership Assistant
 builder.add_node(
-  "enter_book_excursion",
-  create_entry_node("Trip Recommendation Assistant", "book_excursion"),
+  "enter_membership",
+  create_entry_node("Membership Assistant", "membership"),
 )
-builder.add_node("book_excursion", excursion_assistant)
-builder.add_edge("enter_book_excursion", "book_excursion")
+builder.add_node("membership", membership_assistant)
+builder.add_edge("enter_membership", "membership")
 builder.add_node(
-  "book_excursion_safe_tools",
-  create_tool_node_with_fallback(book_excursion_safe_tools),
+  "membership_safe_tools",
+  create_tool_node_with_fallback(membership_safe_tools),
 )
 builder.add_node(
-  "book_excursion_sensitive_tools",
-  create_tool_node_with_fallback(book_excursion_sensitive_tools),
+  "membership_sensitive_tools",
+  create_tool_node_with_fallback(membership_sensitive_tools),
 )
 
-def route_book_excursion(state: State) -> Literal[
-  "book_excursion_safe_tools",
-  "book_excursion_sensitive_tools",
-  "primary_assistant",
+def handle_membership_complete(state: State) -> dict:
+  """Handle CompleteOrEscalate from membership assistant."""
+  from langchain_core.messages import ToolMessage
+  tool_calls = state["messages"][-1].tool_calls
+  complete_call = next(tc for tc in tool_calls if tc["name"] == CompleteOrEscalate.__name__)
+  return {
+      "messages": [
+          ToolMessage(
+              content="Membership assistant has completed the task and returned control.",
+              tool_call_id=complete_call["id"],
+          )
+      ]
+  }
+
+builder.add_node("membership_complete", handle_membership_complete)
+
+def route_membership(state: State) -> Literal[
+  "membership_safe_tools",
+  "membership_sensitive_tools",
+  "membership_complete",
   "__end__",
 ]:
   route = tools_condition(state)
@@ -199,15 +242,16 @@ def route_book_excursion(state: State) -> Literal[
   tool_calls = state["messages"][-1].tool_calls
   did_cancel = any(tc["name"] == CompleteOrEscalate.__name__ for tc in tool_calls)
   if did_cancel:
-      return "primary_assistant"
-  safe_toolnames = [t.name for t in book_excursion_safe_tools]
+      return "membership_complete"
+  safe_toolnames = [t.name for t in membership_safe_tools]
   if all(tc["name"] in safe_toolnames for tc in tool_calls):
-      return "book_excursion_safe_tools"
-  return "book_excursion_sensitive_tools"
+      return "membership_safe_tools"
+  return "membership_sensitive_tools"
 
-builder.add_edge("book_excursion_safe_tools", "book_excursion")
-builder.add_edge("book_excursion_sensitive_tools", "book_excursion")
-builder.add_conditional_edges("book_excursion", route_book_excursion)
+builder.add_edge("membership_safe_tools", "membership")
+builder.add_edge("membership_sensitive_tools", "membership")
+builder.add_edge("membership_complete", "primary_assistant")
+builder.add_conditional_edges("membership", route_membership)
 
 # Primary Assistant
 builder.add_node("primary_assistant", primary_assistant)
@@ -218,10 +262,10 @@ builder.add_edge("fetch_user_info", "primary_assistant")
 
 def route_primary_assistant(state: State) -> Literal[
   "primary_assistant_tools",
-  "enter_update_flight",
-  "enter_book_car_rental",
-  "enter_book_hotel",
-  "enter_book_excursion",
+  "enter_product",
+  "enter_order",
+  "enter_compliance",
+  "enter_membership",
   "__end__",
 ]:
   route = tools_condition(state)
@@ -230,14 +274,14 @@ def route_primary_assistant(state: State) -> Literal[
   tool_calls = state["messages"][-1].tool_calls
   if tool_calls:
       tool_name = tool_calls[0]["name"]
-      if tool_name == ToFlightBookingAssistant.__name__:
-          return "enter_update_flight"
-      elif tool_name == ToBookCarRental.__name__:
-          return "enter_book_car_rental"
-      elif tool_name == ToHotelBookingAssistant.__name__:
-          return "enter_book_hotel"
-      elif tool_name == ToBookExcursion.__name__:
-          return "enter_book_excursion"
+      if tool_name == ToProductAssistant.__name__:
+          return "enter_product"
+      elif tool_name == ToOrderAssistant.__name__:
+          return "enter_order"
+      elif tool_name == ToComplianceAssistant.__name__:
+          return "enter_compliance"
+      elif tool_name == ToMembershipAssistant.__name__:
+          return "enter_membership"
       else:
           return "primary_assistant_tools"
   return "primary_assistant"
@@ -246,10 +290,10 @@ builder.add_conditional_edges(
   "primary_assistant",
   route_primary_assistant,
   {
-      "enter_update_flight": "enter_update_flight",
-      "enter_book_car_rental": "enter_book_car_rental",
-      "enter_book_hotel": "enter_book_hotel",
-      "enter_book_excursion": "enter_book_excursion",
+      "enter_product": "enter_product",
+      "enter_order": "enter_order",
+      "enter_compliance": "enter_compliance",
+      "enter_membership": "enter_membership",
       "primary_assistant_tools": "primary_assistant_tools",
       END: END,
   },
@@ -258,10 +302,8 @@ builder.add_edge("primary_assistant_tools", "primary_assistant")
 
 # Compile the graph with interrupts
 interrupt_nodes = [
-  "update_flight_sensitive_tools",
-  "book_car_rental_sensitive_tools",
-  "book_hotel_sensitive_tools",
-  "book_excursion_sensitive_tools",
+  "order_sensitive_tools",
+  "membership_sensitive_tools",
 ]
 
 memory = MemorySaver()

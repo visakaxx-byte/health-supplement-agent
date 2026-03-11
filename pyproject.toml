@@ -19,6 +19,7 @@ pandas = "^2.2.2"
 aiohttp = "^3.10.5"
 tqdm = "^4.66.5"
 more-itertools = "^10.5.0"
+gradio = "^5.0.0"
 
 [build-system]
 requires = ["poetry-core"]

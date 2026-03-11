@@ -27,8 +27,18 @@ class VectorDB:
             self.create_or_clear_collection()
 
     def connect_to_qdrant(self):
-        self.client = QdrantClient(url=settings.QDRANT_URL)
-        logger.info("Connected to Qdrant")
+        try:
+            self.client = QdrantClient(
+                url=settings.QDRANT_URL,
+                timeout=10,
+                prefer_grpc=False,
+                check_compatibility=False  # Disable version check to avoid warnings
+            )
+            logger.info("Connected to Qdrant")
+        except Exception as e:
+            logger.error(f"Failed to connect to Qdrant: {e}")
+            logger.warning("Qdrant service may not be running. Start it with: docker-compose up -d qdrant")
+            raise
 
     def create_or_clear_collection(self):
         if self.client.collection_exists(self.collection_name):
@@ -36,7 +46,7 @@ class VectorDB:
             self.client.delete_collection(collection_name=self.collection_name)
         self.client.create_collection(
             collection_name=self.collection_name,
-            vectors_config=VectorParams(size=1536, distance=Distance.COSINE)
+            vectors_config=VectorParams(size=384, distance=Distance.COSINE)
         )
         logger.info(f"Created collection: {self.collection_name}")
 
@@ -190,14 +200,24 @@ class VectorDB:
         asyncio.run(self.create_embeddings_async())
 
     def search(self, query, limit=2, with_payload=True):
+        import requests
         query_vector = generate_embedding(query)
-        search_result = self.client.search(
-            collection_name=self.collection_name,
-            query_vector=query_vector,
-            limit=limit,
-            with_payload=with_payload
-        )
-        return search_result
+        url = f"{settings.QDRANT_URL}/collections/{self.collection_name}/points/search"
+        payload = {
+            "vector": query_vector,
+            "limit": limit,
+            "with_payload": with_payload
+        }
+        response = requests.post(url, json=payload)
+        if response.status_code == 200:
+            result = response.json()["result"]
+            # Convert to ScoredPoint-like objects
+            from collections import namedtuple
+            ScoredPoint = namedtuple('ScoredPoint', ['id', 'score', 'payload'])
+            return [ScoredPoint(id=r['id'], score=r['score'], payload=r['payload']) for r in result]
+        else:
+            logger.error(f"Qdrant search failed: {response.text}")
+            return []
 
 if __name__ == "__main__":
     vectordb = VectorDB("example_table", "example_collection")
